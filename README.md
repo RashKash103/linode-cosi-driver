@@ -28,6 +28,7 @@ Follow these steps to get started with Linode COSI Driver:
 2. **Installation:**
     1. Create new API token in [Akamai Cloud Manager](https://cloud.linode.com/profile/tokens). The token must be configured with the following permissions:
         - **Object Storage** - Read/Write
+        - **Account** - Read Only (in order to get regions available to your account)
 
     2. Install Linode COSI Driver using Helm.
     ```sh

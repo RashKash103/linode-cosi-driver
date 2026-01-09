@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/linode/linodego"
@@ -62,19 +63,38 @@ func NewEphemeralS3Credentials(
 	keyLabel := fmt.Sprintf("cosi-%s", uuid.New().String())
 	slog.Info(fmt.Sprintf("Generating new ephemeral key: %s", keyLabel))
 
-	clusters, err := client.ListObjectStorageClusters(ctx, &linodego.ListOptions{})
+	// Get a list of _all_ regions, each with their own capabilities
+	all, err := client.ListRegions(ctx, &linodego.ListOptions{})
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to list ObjectStorage clusters: %w", err)
+		return nil, nil, fmt.Errorf("failed to list all regions: %w", err)
 	}
 
-	var regions = make([]string, 0, len(clusters))
-	for _, cluster := range clusters {
-		regions = append(regions, cluster.Region)
+	// Get a list of all regions that are available to the account, with their resource availability
+	avail, err := client.ListAccountAvailabilities(ctx, &linodego.ListOptions{})
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to list account availabilities: %w", err)
+	}
+
+	// Find all regions that support Object Storage
+	var storageRegions = make([]string, 0, len(all))
+	for _, region := range all {
+		if slices.Contains(region.Capabilities, "Object Storage") {
+			storageRegions = append(storageRegions, region.ID)
+		}
+	}
+
+	// Find all regions that are available to the account and support Block Storage
+	var validRegions = make([]string, 0, len(avail))
+	for _, region := range avail {
+		if slices.Contains(region.Available, "Block Storage") &&
+			slices.Contains(storageRegions, region.Region) {
+			validRegions = append(validRegions, region.Region)
+		}
 	}
 
 	creds, err := client.CreateObjectStorageKey(ctx, linodego.ObjectStorageKeyCreateOptions{
 		Label:   keyLabel,
-		Regions: regions,
+		Regions: validRegions,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("unable to create object storage key: %w", err)
